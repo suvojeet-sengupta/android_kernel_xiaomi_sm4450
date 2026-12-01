@@ -21,6 +21,15 @@
  * idle over the first windows. On sky both the little cores (55%) and the A78
  * pair (50%) land near 1.1 GHz.
  *
+ * Waking and unlocking the phone is the heaviest burst a phone sees after
+ * idle: keyguard, the unlock animation and the app or launcher behind it all
+ * resume at once, on caches and a DDR clock that went cold while the screen
+ * was off. A power or wake key press, and the display turning on, hold each
+ * cluster at least at a fixed clock for unlock_boost_ms. On sky those are the
+ * OPPs the memlat tables already pair with a faster DDR step: 1478.4 MHz on
+ * the A55s and 1497.6 MHz on the A78 pair, well below the steep top of both
+ * voltage curves. Nothing is held while the screen stays off.
+ *
  * Each task also keeps its own run time over the same windows, scaled to the
  * capacity it ran at. When a task wakes up, the CPU it lands on is clocked for
  * at least the demand that task showed in its last windows, for up to two
@@ -43,6 +52,7 @@
 #include <linux/sched/cputime.h>
 #include <linux/slab.h>
 #include <linux/tracepoint.h>
+#include <linux/wlt.h>
 #include <trace/events/sched.h>
 #include <trace/hooks/sched.h>
 #include "sched.h"
@@ -99,14 +109,46 @@ static unsigned int predict = 1;
 module_param(predict, uint, 0644);
 MODULE_PARM_DESC(predict, "Clock a waking task's CPU for the task's recent demand (1, default) or not (0)");
 
+static unsigned int unlock_boost_ms = 1200;
+module_param(unlock_boost_ms, uint, 0644);
+MODULE_PARM_DESC(unlock_boost_ms, "Hold the unlock boost this long after a wake key or the display turning on, in ms (0 = off, max 3000)");
+
+static unsigned int unlock_boost_khz = 1478400;
+module_param(unlock_boost_khz, uint, 0644);
+MODULE_PARM_DESC(unlock_boost_khz, "Unlock boost floor on the little cores, in kHz");
+
+static unsigned int unlock_boost_big_khz = 1497600;
+module_param(unlock_boost_big_khz, uint, 0644);
+MODULE_PARM_DESC(unlock_boost_big_khz, "Unlock boost floor on the big and biggest cores, in kHz");
+
 /* sched_clock() until which the touch boost holds */
 static u64 wlt_boost_until;
+/* sched_clock() until which the unlock boost holds */
+static u64 wlt_unlock_until;
 
+/* The phone is being woken: a wake key was pressed or the display turned on */
+void wlt_unlock_boost(void)
+{
+	unsigned int ms = min(READ_ONCE(unlock_boost_ms), 3000U);
+
+	if (ms)
+		WRITE_ONCE(wlt_unlock_until, sched_clock() + (u64)ms * NSEC_PER_MSEC);
+}
+
+/* handle->private is set on touchscreens; other devices only send wake keys */
 static void wlt_input_event(struct input_handle *handle, unsigned int type,
 			    unsigned int code, int value)
 {
-	unsigned int ms = min(READ_ONCE(input_boost_ms), 1000U);
+	unsigned int ms;
 
+	if (type == EV_KEY && value == 1 && (code == KEY_POWER || code == KEY_WAKEUP)) {
+		wlt_unlock_boost();
+		return;
+	}
+	if (!handle->private)
+		return;
+
+	ms = min(READ_ONCE(input_boost_ms), 1000U);
 	if (ms)
 		WRITE_ONCE(wlt_boost_until, sched_clock() + (u64)ms * NSEC_PER_MSEC);
 }
@@ -124,6 +166,8 @@ static int wlt_input_connect(struct input_handler *handler,
 	handle->dev = dev;
 	handle->handler = handler;
 	handle->name = "wlt";
+	/* Touchscreens matched on their ABS bits, key devices on a key bit */
+	handle->private = id->flags & INPUT_DEVICE_ID_MATCH_ABSBIT ? handle : NULL;
 
 	ret = input_register_handle(handle);
 	if (ret)
@@ -147,12 +191,22 @@ static void wlt_input_disconnect(struct input_handle *handle)
 	kfree(handle);
 }
 
-/* Multi-touch screens only */
+/* Multi-touch screens first, then anything with a power or wake key */
 static const struct input_device_id wlt_input_ids[] = {
 	{
 		.flags = INPUT_DEVICE_ID_MATCH_EVBIT | INPUT_DEVICE_ID_MATCH_ABSBIT,
 		.evbit = { BIT_MASK(EV_ABS) },
 		.absbit = { [BIT_WORD(ABS_MT_POSITION_X)] = BIT_MASK(ABS_MT_POSITION_X) },
+	},
+	{
+		.flags = INPUT_DEVICE_ID_MATCH_EVBIT | INPUT_DEVICE_ID_MATCH_KEYBIT,
+		.evbit = { BIT_MASK(EV_KEY) },
+		.keybit = { [BIT_WORD(KEY_POWER)] = BIT_MASK(KEY_POWER) },
+	},
+	{
+		.flags = INPUT_DEVICE_ID_MATCH_EVBIT | INPUT_DEVICE_ID_MATCH_KEYBIT,
+		.evbit = { BIT_MASK(EV_KEY) },
+		.keybit = { [BIT_WORD(KEY_WAKEUP)] = BIT_MASK(KEY_WAKEUP) },
 	},
 	{ },
 };
@@ -182,6 +236,22 @@ static unsigned long wlt_boost_floor(int cpu, u64 now)
 		pct = READ_ONCE(input_boost_pct);
 
 	return cap * min(pct, 100U) / 100;
+}
+
+/* Unlock boost floor for @policy in kHz, 0 when not boosted */
+static unsigned long wlt_unlock_floor(struct cpufreq_policy *policy, u64 now)
+{
+	unsigned int khz;
+
+	if (!READ_ONCE(unlock_boost_ms) || now >= READ_ONCE(wlt_unlock_until))
+		return 0;
+
+	if (arch_scale_cpu_capacity(policy->cpu) >= SCHED_CAPACITY_SCALE / 2)
+		khz = READ_ONCE(unlock_boost_big_khz);
+	else
+		khz = READ_ONCE(unlock_boost_khz);
+
+	return min(khz, policy->cpuinfo.max_freq);
 }
 
 /*
@@ -466,6 +536,7 @@ static void wlt_map_util_freq(void *unused, unsigned long util, unsigned long fr
 	perf = max(perf, wlt_boost_floor(policy->cpu, now));
 
 	*next_freq = max_t(unsigned long, freq * perf / cap, policy->cpuinfo.min_freq);
+	*next_freq = max(*next_freq, wlt_unlock_floor(policy, now));
 }
 
 static int __init wlt_init(void)

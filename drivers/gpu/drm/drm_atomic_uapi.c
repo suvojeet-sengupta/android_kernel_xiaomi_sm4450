@@ -28,6 +28,7 @@
  */
 
 #include <drm/drm_atomic_uapi.h>
+#include <linux/wlt.h>
 #include <drm/drm_atomic.h>
 #include <drm/drm_framebuffer.h>
 #include <drm/drm_print.h>
@@ -413,9 +414,12 @@ static int drm_atomic_crtc_set_property(struct drm_crtc *crtc,
 	bool replaced = false;
 	int ret;
 
-	if (property == config->prop_active)
+	if (property == config->prop_active) {
+		/* The display is turning on: the phone is being woken */
+		if (val && crtc->state && !crtc->state->active)
+			wlt_unlock_boost();
 		state->active = val;
-	else if (property == config->prop_mode_id) {
+	} else if (property == config->prop_mode_id) {
 		struct drm_property_blob *mode =
 			drm_property_lookup_blob(dev, val);
 		ret = drm_atomic_set_mode_prop_for_crtc(state, mode);
