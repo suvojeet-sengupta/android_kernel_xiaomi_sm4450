@@ -65,15 +65,15 @@ static unsigned int window_ms = 8;
 module_param(window_ms, uint, 0644);
 MODULE_PARM_DESC(window_ms, "Window length in ms (2-50)");
 
-static unsigned int headroom_pct = 125;
+static unsigned int headroom_pct = 118;
 module_param(headroom_pct, uint, 0644);
 MODULE_PARM_DESC(headroom_pct, "Clock headroom over the window load on the little cores, in % (100-150)");
 
-static unsigned int headroom_big_pct = 125;
+static unsigned int headroom_big_pct = 118;
 module_param(headroom_big_pct, uint, 0644);
 MODULE_PARM_DESC(headroom_big_pct, "Clock headroom on the big cores, in % (100-150)");
 
-static unsigned int headroom_prime_pct = 125;
+static unsigned int headroom_prime_pct = 118;
 module_param(headroom_prime_pct, uint, 0644);
 MODULE_PARM_DESC(headroom_prime_pct, "Clock headroom on the biggest cores, in % (100-150)");
 
@@ -89,19 +89,19 @@ static unsigned int zone_headroom_pct = 110;
 module_param(zone_headroom_pct, uint, 0644);
 MODULE_PARM_DESC(zone_headroom_pct, "Clock headroom inside the top zone, in % (100-150)");
 
-static unsigned int input_boost_ms = 250;
+static unsigned int input_boost_ms = 140;
 module_param(input_boost_ms, uint, 0644);
 MODULE_PARM_DESC(input_boost_ms, "Hold the touch boost this long after the last touch event, in ms (0 = off, max 1000)");
 
-static unsigned int input_boost_pct = 55;
+static unsigned int input_boost_pct = 45;
 module_param(input_boost_pct, uint, 0644);
 MODULE_PARM_DESC(input_boost_pct, "Touch boost floor on the little cores, in % of their top clock (0-100)");
 
-static unsigned int input_boost_big_pct = 50;
+static unsigned int input_boost_big_pct = 40;
 module_param(input_boost_big_pct, uint, 0644);
 MODULE_PARM_DESC(input_boost_big_pct, "Touch boost floor on the big cores, in % of their top clock (0-100)");
 
-static unsigned int input_boost_prime_pct = 50;
+static unsigned int input_boost_prime_pct = 40;
 module_param(input_boost_prime_pct, uint, 0644);
 MODULE_PARM_DESC(input_boost_prime_pct, "Touch boost floor on the biggest cores, in % of their top clock (0-100)");
 
@@ -109,7 +109,7 @@ static unsigned int predict = 1;
 module_param(predict, uint, 0644);
 MODULE_PARM_DESC(predict, "Clock a waking task's CPU for the task's recent demand (1, default) or not (0)");
 
-static unsigned int unlock_boost_ms = 1200;
+static unsigned int unlock_boost_ms = 750;
 module_param(unlock_boost_ms, uint, 0644);
 MODULE_PARM_DESC(unlock_boost_ms, "Hold the unlock boost this long after a wake key or the display turning on, in ms (0 = off, max 3000)");
 

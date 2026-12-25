@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0
 VERSION = 6
 PATCHLEVEL = 6
-SUBLEVEL = 162
+SUBLEVEL = 166
 EXTRAVERSION =
 NAME = Pinguïn Aangedreven
 
@@ -1430,6 +1430,7 @@ headerdep:
 
 ifdef CONFIG_HEADERS_INSTALL
 prepare: headers
+scripts: scripts_unifdef
 endif
 
 PHONY += scripts_unifdef

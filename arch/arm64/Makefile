@@ -101,6 +101,12 @@ KBUILD_CFLAGS	+= -Wa,-march=$(asm-arch) \
 		   -DARM64_ASM_ARCH='"$(asm-arch)"'
 endif
 
+# SM4450 (parrot / ravelin: Cortex-A78 + Cortex-A55) supports ARMv8.2-a with
+# LSE atomics and LRCPC acquire loads; keep -mgeneral-regs-only safe (no SIMD).
+ifeq ($(CONFIG_ARCH_PARROT), y)
+KBUILD_CFLAGS	+= $(call cc-option,-march=armv8.2-a+lse+rcpc)
+endif
+
 ifeq ($(CONFIG_SHADOW_CALL_STACK), y)
 KBUILD_CFLAGS	+= -ffixed-x18
 endif
